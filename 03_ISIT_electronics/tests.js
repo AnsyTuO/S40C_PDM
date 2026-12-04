@@ -1,0 +1,18 @@
+const {createModel,step,outputs}=require('./model.js'); const assert=require('node:assert/strict');let res=[];let test=(id,name,fn)=>{try{fn();res.push([id,name,'PASS'])}catch(e){res.push([id,name,'FAIL: '+e.message])}};let start=()=>{let m=createModel();step(m,'START');return m};let off=m=>{let o=outputs(m);assert.deepEqual([o.left,o.right,o.brush,o.fan,o.pump],[0,0,0,0,0])};
+test('T01','Старт и ШИМ',()=>{let m=start();assert.equal(m.state,'CLEAN');assert.equal(outputs(m).left,65);assert.equal(outputs(m).fan,65)});
+test('T02','Пауза и продолжение',()=>{let m=start();step(m,'PAUSE');off(m);step(m,'START');assert.equal(m.state,'CLEAN')});
+test('T03','Перепад высоты, даже при бампере',()=>{let m=start();m.cliff=true;m.bumper=true;step(m);assert.equal(m.state,'FAULT');off(m)});
+test('T04','Бампер и обход',()=>{let m=start();m.bumper=true;step(m);assert.equal(m.state,'AVOID');assert.equal(outputs(m).right,35);m.bumper=false;step(m);assert.equal(m.state,'CLEAN')});
+test('T05','Низкий заряд 15%',()=>{let m=start();m.battery=15;step(m);assert.equal(m.state,'RETURN');assert.equal(outputs(m).fan,0)});
+test('T06','Критический заряд 5%',()=>{let m=start();m.battery=5;step(m);assert.equal(m.state,'FAULT');off(m)});
+test('T07','LDS: 3 пропуска',()=>{let m=start();m.lidar=false;step(m);assert.equal(m.state,'RECOVER');off(m);step(m);step(m);assert.equal(m.state,'FAULT');off(m)});
+test('T08','LDS восстановлен',()=>{let m=start();m.lidar=false;step(m);m.lidar=true;step(m);assert.equal(m.state,'PAUSE');off(m)});
+test('T09','Нет контейнера',()=>{let m=start();m.bin=false;step(m);assert.equal(m.state,'FAULT');off(m)});
+test('T10','Заклинивание и сброс',()=>{let m=start();m.jam=true;step(m);step(m,'RESET');assert.equal(m.state,'FAULT');m.jam=false;step(m,'RESET');assert.equal(m.state,'IDLE');off(m)});
+test('T11','Док-станция',()=>{let m=start();step(m,'DOCK');assert.equal(m.state,'RETURN');m.dock=true;step(m);assert.equal(m.state,'CHARGING');off(m)});
+test('T12','Границы ночного режима',()=>{let m=start();m.night=true;for(let [h,v] of [[22,100],[23,10],[0,10],[6,10],[7,100]]){m.hour=h;assert.equal(outputs(m).brightness,v)}});
+test('T13','Вода выключена вне уборки',()=>{let m=start();m.water=67;assert.equal(outputs(m).pump,67);step(m,'DOCK');assert.equal(outputs(m).pump,0)});
+test('T14','Препятствие не устранено за 3 шага',()=>{let m=start();m.bumper=true;step(m);step(m);step(m);assert.equal(m.state,'FAULT');off(m)});
+test('T15','Стоп',()=>{let m=start();step(m,'STOP');assert.equal(m.state,'IDLE');off(m)});
+test('T16','1000 псевдослучайных комбинаций входов',()=>{let m=createModel(),seed=13;let rnd=()=>((seed=(seed*1664525+1013904223)>>>0)/2**32);for(let i=0;i<1000;i++){m.cliff=rnd()<.1;m.jam=rnd()<.1;m.bin=rnd()>.1;m.lidar=rnd()>.1;m.dock=rnd()<.1;m.battery=Math.floor(rnd()*101);let o=step(m,['START','TICK','STOP','RESET','DOCK','PAUSE'][Math.floor(rnd()*6)]);for(let k of ['left','right','brush','fan','pump'])assert(o[k]>=0&&o[k]<=100);if(['FAULT','CHARGING','RECOVER','IDLE','PAUSE'].includes(m.state))off(m);if(m.cliff)off(m)}});
+console.log(res.map(x=>x.join(';')).join('\n'));if(res.some(x=>x[2]!=='PASS'))process.exitCode=1;
